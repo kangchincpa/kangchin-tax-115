@@ -6,6 +6,12 @@
   <title>康勤會計師事務所 - 115年度稅務提醒暨帳務與扣繳調查表</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    }
+  </script>
   <style>
     :root {
       --primary: #1e3a5f;
@@ -242,6 +248,130 @@
     }
 
     .detail-box.active { display: block; }
+
+    /* 附件上傳與拍照區樣式 */
+    .attach-section {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 8px;
+    }
+
+    .attach-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .attach-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #334155;
+    }
+
+    .attach-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .attach-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--primary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .attach-btn:hover {
+      background: #eff6ff;
+      border-color: var(--primary-light);
+    }
+
+    .attach-btn.camera-btn {
+      color: var(--accent);
+      border-color: #fcd34d;
+      background: #fffbeb;
+    }
+
+    .attach-btn.camera-btn:hover {
+      background: #fef3c7;
+    }
+
+    .hidden-file-input {
+      display: none;
+    }
+
+    .attach-list {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .attach-preview-card {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px;
+      position: relative;
+    }
+
+    .attach-preview-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #334155;
+    }
+
+    .attach-preview-img {
+      display: block;
+      max-width: 100%;
+      width: auto;
+      max-height: 720px;
+      margin: 0 auto 6px;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      background: #fff;
+    }
+
+    .attach-page-label {
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .attach-loading {
+      font-size: 12.5px;
+      color: var(--primary-light);
+      font-weight: 600;
+      margin-top: 6px;
+    }
+
+    /* 匯出 PDF 時隱藏操作按鈕與提示文字 */
+    .exporting-pdf .no-export {
+      display: none !important;
+    }
+
+    .exporting-pdf .attach-section:empty,
+    .exporting-pdf .attach-section.no-attachments {
+      display: none !important;
+    }
 
     input[type="text"],
     input[type="email"],
@@ -632,11 +762,11 @@
           </div>
           <div class="sig-actions">
             <span>請使用滑鼠或手指於框內簽名</span>
-            <button type="button" class="btn btn-sm btn-danger-outline" id="btnClearSig">清除簽名</button>
+            <button type="button" class="btn btn-sm btn-danger-outline no-export" id="btnClearSig">清除簽名</button>
           </div>
         </div>
 
-        <div class="submit-area">
+        <div class="submit-area no-export">
           <button type="submit" class="btn btn-primary" id="btnSubmitForm" style="padding:12px 28px; font-size:16px;">
             ✍️ 簽名確認並產出 PDF 寄送／存入雲端
           </button>
@@ -685,6 +815,9 @@
       rosterUrl: "https://drive.google.com/drive/folders/13hzaCkhNFmYNZeMI1LRIfk-r5UdM1Sk4?usp=drive_link",
       noticeText: "如果您未提供扣繳資料，事務所是無從幫您進行扣繳申報，到最後要被處罰的還是您喔，要請您特別注意！因需扣免繳申報的類型及品項種類及相關罰則繁多，如有碰到不確定是否屬應扣（免）繳申報的項目，麻煩支付或收到憑證時，可直接來電 04-24264661 或 LINE 上詢問。"
     };
+
+    // 儲存各調查項目的附件資料（每個項目為陣列：{ id, name, type, pages: [dataUrl, ...] }）
+    const itemAttachments = {};
 
     let appConfig = loadConfig();
 
@@ -755,6 +888,8 @@
       container.innerHTML = "";
       items.forEach((q, index) => {
         const qId = q.id || `${containerId}_${index}`;
+        if (!itemAttachments[qId]) itemAttachments[qId] = [];
+
         const card = document.createElement("div");
         card.className = "survey-item";
         let detailHtml = "";
@@ -777,7 +912,7 @@
                   <tbody id="bankTableBody"></tbody>
                 </table>
               </div>
-              <button type="button" class="btn btn-sm" id="btnAddBankRow" style="margin-top:8px;">＋ 新增銀行帳號列</button>
+              <button type="button" class="btn btn-sm no-export" id="btnAddBankRow" style="margin-top:8px;">＋ 新增銀行帳號列</button>
             </div>
           `;
         } else {
@@ -788,6 +923,26 @@
             </div>
           `;
         }
+
+        const attachHtml = `
+          <div class="attach-section no-attachments" id="attachSection_${qId}">
+            <div class="attach-header">
+              <span class="attach-title" id="attachTitle_${qId}">📎 佐證附件（照片／PDF，可多筆上傳）</span>
+              <div class="attach-actions no-export">
+                <label class="attach-btn" title="從裝置選擇照片或 PDF 檔案">
+                  📁 上傳照片／PDF
+                  <input type="file" class="hidden-file-input" accept="image/*,application/pdf,.pdf" multiple onchange="handleFileSelect(event, '${qId}')" />
+                </label>
+                <label class="attach-btn camera-btn" title="開啟手機相機直接拍照上傳">
+                  📷 手機拍照上傳
+                  <input type="file" class="hidden-file-input" accept="image/*" capture="environment" onchange="handleFileSelect(event, '${qId}')" />
+                </label>
+              </div>
+            </div>
+            <div class="attach-loading" id="attachLoading_${qId}" style="display:none;">正在處理檔案並產生預覽，請稍候...</div>
+            <div class="attach-list" id="attachList_${qId}"></div>
+          </div>
+        `;
 
         card.innerHTML = `
           <div class="survey-head">
@@ -801,8 +956,149 @@
             </div>
           </div>
           ${detailHtml}
+          ${attachHtml}
         `;
         container.appendChild(card);
+        renderAttachments(qId);
+      });
+    }
+
+    // 處理檔案選擇與拍照
+    window.handleFileSelect = async function (event, qId) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = "";
+      if (!files.length) return;
+
+      const loadingEl = document.getElementById(`attachLoading_${qId}`);
+      if (loadingEl) loadingEl.style.display = "block";
+
+      if (!itemAttachments[qId]) itemAttachments[qId] = [];
+
+      for (const file of files) {
+        try {
+          const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+          const isImage = file.type.startsWith("image/") || /\.(jpe?g|png|gif|webp|bmp)$/i.test(file.name);
+
+          if (isImage) {
+            const dataUrl = await compressImageToDataUrl(file, 1400, 0.82);
+            itemAttachments[qId].push({
+              id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              name: file.name || `photo_${Date.now()}.jpg`,
+              type: "image",
+              pages: [dataUrl]
+            });
+          } else if (isPdf) {
+            const pages = await renderPdfFileToDataUrls(file);
+            itemAttachments[qId].push({
+              id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              name: file.name || "document.pdf",
+              type: "pdf",
+              pages: pages
+            });
+          } else {
+            alert(`「${file.name}」不是支援的格式，請上傳照片（JPG/PNG）或 PDF 檔案。`);
+          }
+        } catch (err) {
+          alert(`讀取檔案「${file.name}」失敗：` + (err.message || err));
+        }
+      }
+
+      if (loadingEl) loadingEl.style.display = "none";
+      renderAttachments(qId);
+    };
+
+    // 壓縮並讀取圖片為 DataURL，避免手機高畫質照片造成 PDF 檔案過大
+    function compressImageToDataUrl(file, maxDim = 1400, quality = 0.82) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("無法讀取圖片檔案"));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => resolve(reader.result);
+          img.onload = () => {
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w >= h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // 將 PDF 每一頁渲染成圖片 DataURL，讓 html2canvas / jsPDF 可直接放於該調查項目下方
+    async function renderPdfFileToDataUrls(file) {
+      if (!window.pdfjsLib) {
+        throw new Error("PDF 預覽套件尚未載入，請確認網路連線後再試。");
+      }
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const pages = [];
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const viewport = page.getViewport({ scale: 1.5 });
+        const canvas = document.createElement("canvas");
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext("2d");
+        await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+        pages.push(canvas.toDataURL("image/jpeg", 0.85));
+      }
+      return pages;
+    }
+
+    window.removeAttachment = function (qId, attId) {
+      if (!itemAttachments[qId]) return;
+      itemAttachments[qId] = itemAttachments[qId].filter((a) => a.id !== attId);
+      renderAttachments(qId);
+    };
+
+    function renderAttachments(qId) {
+      const section = document.getElementById(`attachSection_${qId}`);
+      const listEl = document.getElementById(`attachList_${qId}`);
+      if (!section || !listEl) return;
+
+      const list = itemAttachments[qId] || [];
+      section.classList.toggle("no-attachments", list.length === 0);
+      listEl.innerHTML = "";
+
+      list.forEach((att, idx) => {
+        const card = document.createElement("div");
+        card.className = "attach-preview-card";
+
+        const typeLabel = att.type === "pdf" ? `PDF（共 ${att.pages.length} 頁）` : "照片";
+        let imagesHtml = "";
+        att.pages.forEach((src, pIdx) => {
+          imagesHtml += `<img class="attach-preview-img" src="${src}" alt="${escapeHtml(att.name)}" />`;
+          if (att.pages.length > 1) {
+            imagesHtml += `<div class="attach-page-label">— ${escapeHtml(att.name)}（第 ${pIdx + 1} / ${att.pages.length} 頁）—</div>`;
+          }
+        });
+
+        card.innerHTML = `
+          <div class="attach-preview-meta">
+            <span>附件 ${idx + 1}：${escapeHtml(att.name)} <span style="color:var(--muted); font-weight:400;">[${typeLabel}]</span></span>
+            <button type="button" class="btn btn-sm btn-danger-outline no-export" onclick="removeAttachment('${qId}', '${att.id}')">刪除</button>
+          </div>
+          ${imagesHtml}
+        `;
+        listEl.appendChild(card);
       });
     }
 
@@ -830,7 +1126,7 @@
         <td><input type="number" step="any" class="b-i1221" placeholder="0" /></td>
         <td><input type="number" step="any" class="b-b1231" placeholder="0" /></td>
         <td style="text-align:center;">
-          <button type="button" class="btn btn-sm btn-danger-outline" onclick="this.closest('tr').remove()">✕</button>
+          <button type="button" class="btn btn-sm btn-danger-outline no-export" onclick="this.closest('tr').remove()">✕</button>
         </td>
       `;
       tbody.appendChild(tr);
@@ -1231,8 +1527,9 @@
 
       const submitBtn = document.getElementById("btnSubmitForm");
       submitBtn.disabled = true;
-      showStatus("info", `正在產生 PDF 檔案並傳送至雲端硬碟與 ${notifyEmail}，請稍候...`);
+      showStatus("info", `正在產生 PDF 檔案（含各調查項目附件）並傳送至雲端硬碟與 ${notifyEmail}，請稍候...`);
 
+      const targetEl = document.getElementById("printableArea");
       try {
         document.querySelectorAll("#printableArea input, #printableArea textarea").forEach((el) => {
           if (el.type === "checkbox" || el.type === "radio") {
@@ -1243,12 +1540,15 @@
           }
         });
 
-        const targetEl = document.getElementById("printableArea");
+        targetEl.classList.add("exporting-pdf");
+
         const canvas = await html2canvas(targetEl, {
           scale: 2,
           useCORS: true,
           backgroundColor: "#ffffff"
         });
+
+        targetEl.classList.remove("exporting-pdf");
 
         const { jsPDF } = window.jspdf;
         const pdf = new jsPDF("p", "mm", "a4");
@@ -1273,7 +1573,7 @@
           const pCtx = pageCanvas.getContext("2d");
           pCtx.drawImage(canvas, 0, offsetY, imgWidthPx, sliceHeight, 0, 0, imgWidthPx, sliceHeight);
 
-          const pageImgData = pageCanvas.toDataURL("image/jpeg", 0.92);
+          const pageImgData = pageCanvas.toDataURL("image/jpeg", 0.90);
           const renderedHeightMm = (sliceHeight * usableWidth) / imgWidthPx;
 
           if (pageIndex > 0) pdf.addPage();
@@ -1307,6 +1607,7 @@
           throw new Error((result && result.message) || "Google Apps Script 回傳異常");
         }
       } catch (err) {
+        targetEl.classList.remove("exporting-pdf");
         showStatus("error", "送出失敗：" + err.message);
       } finally {
         submitBtn.disabled = false;
